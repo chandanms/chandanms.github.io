@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Figure specimen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="tokens.css">
+  <style>
+    .swatches { display: flex; flex-wrap: wrap; gap: 14px; }
+    .sw { width: 112px; font-size: 12px; }
+    .sw .chip { height: 44px; border-radius: 6px; border: 1px solid var(--ring); margin-bottom: 6px; }
+    .sw code { color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; }
+    .ramp { display: flex; gap: 2px; margin: 6px 0 2px; }
+    .ramp span { flex: 1; height: 22px; }
+    .ramp span:first-child { border-radius: 4px 0 0 4px; } .ramp span:last-child { border-radius: 0 4px 4px 0; }
+    .feature-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  </style>
+</head>
+<body>
+<article class="post">
+  <h1>Figure specimen</h1>
+  <p class="byline">Reference page for the blog's visual system · see <code>DESIGN.md</code> · all data on this page is illustrative</p>
+
+  <p>Prose is set in a serif at a 680px measure. Figures break out wider than the text.
+    The page is plain white. Figures sit on light-gray panels. Color is reserved for data: <mark>one accent</mark> marks the finding. <a href="#">Links</a> are quiet underlines.</p>
+
+  <!-- ============ 0. Palette ============ -->
+  <div class="figure">
+    <p class="fig-label">Palette</p>
+    <h3>Colors by role</h3>
+    <p class="meta">Categorical slots are used in this order. Blue is the accent, so give it to the single thing the figure is about.</p>
+    <div class="swatches" id="sw"></div>
+    <div class="row" style="margin-top:22px">
+      <div class="col" style="flex:1 1 300px"><div class="panel-title">Sequential: magnitude</div>
+        <div class="ramp" id="seq"></div><div class="panel-sub">0 → max (activation, attention, |attribution|)</div></div>
+      <div class="col" style="flex:1 1 300px"><div class="panel-title">Diverging: signed value</div>
+        <div class="ramp" id="div"></div><div class="panel-sub">− rose · 0 neutral · + blue</div></div>
+    </div>
+  </div>
+
+  <h2>Fig 1: a sweep with intervals</h2>
+  <p>The most common mech-interp chart: an intervention sweep. The learned set is drawn in ink, the highlighted method in blue, and random controls as hollow gray markers.</p>
+
+  <div class="figure" id="fig1">
+    <p class="fig-label">Figure 1</p>
+    <h3>Share of the gain recovered vs share of the update patched in</h3>
+    <p class="meta">Illustrative data · 3 seeds · 95% bootstrap intervals</p>
+  </div>
+
+  <h2>Fig 2: per-layer components</h2>
+  <div class="figure" id="fig2">
+    <p class="fig-label">Figure 2</p>
+    <h3>Update norm per layer, attention vs MLP</h3>
+    <p class="meta">Illustrative data · 16 layers</p>
+  </div>
+
+  <h2>Fig 3: activations over text</h2>
+  <div class="figure" id="fig3">
+    <p class="fig-label">Figure 3</p>
+    <h3>Feature activation per token</h3>
+    <p class="meta">Illustrative data · hover a token for its value</p>
+  </div>
+
+  <h2>Fig 4: matrices</h2>
+  <div class="figure" id="fig4">
+    <p class="fig-label">Figure 4</p>
+    <h3>Attention pattern and signed weight change</h3>
+    <p class="meta">Illustrative data</p>
+  </div>
+</article>
+
+<div class="tip" id="tip"></div>
+<script>
+/* ---------- shared helpers (copy into new figures) ---------- */
+const NS = "http://www.w3.org/2000/svg";
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+const div = (cls, parent, text) => { const e = document.createElement("div"); if (cls) e.className = cls; if (text) e.textContent = text; parent && parent.appendChild(e); return e; };
+const pct = (v) => `${Math.round(v * 100)}%`;
+const tip = document.getElementById("tip");
+function showTip(ev, lines) {
+  tip.innerHTML = lines.map(([t, b]) => b ? `<b>${t}</b>` : `<div>${t}</div>`).join("");
+  tip.style.display = "block";
+  const x = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  tip.style.left = x + "px"; tip.style.top = (ev.clientY + 14) + "px";
+}
+const hideTip = () => (tip.style.display = "none");
+function hover(node, lines) { node.addEventListener("pointermove", (e) => showTip(e, lines)); node.addEventListener("pointerleave", hideTip); }
+function legend(parent, items) {   // items: [label, color, kind] kind ∈ dot|hollow|bar|band
+  const lg = div("legend", parent);
+  for (const [label, color, kind = "dot"] of items) {
+    const s = document.createElement("span"), k = document.createElement("span");
+    k.className = "key " + kind; if (kind === "hollow") k.style.color = color; else if (kind !== "band") k.style.background = color;
+    s.append(k, document.createTextNode(label)); lg.appendChild(s);
+  }
+}
+/* sequential / diverging color from value (interpolates the token ramps) */
+function mix(a, b, t) { const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); const A = p(a), B = p(b);
+  return "#" + A.map((x, i) => Math.round(x + (B[i] - x) * t).toString(16).padStart(2, "0")).join(""); }
+function rampAt(stops, t) { t = Math.max(0, Math.min(1, t)); const n = stops.length - 1, i = Math.min(n - 1, Math.floor(t * n)); return mix(stops[i], stops[i + 1], t * n - i); }
+const SEQ = ["--seq-0","--seq-1","--seq-2","--seq-3","--seq-4","--seq-5","--seq-6"].map(css);
+const DIV = ["--div-n3","--div-n2","--div-n1","--div-0","--div-p1","--div-p2","--div-p3"].map(css);
+const seqColor = (v, max) => rampAt(SEQ, v / max);
+const divColor = (v, maxAbs) => rampAt(DIV, 0.5 + v / (2 * maxAbs));
+/* token background: transparent at 0, alpha grows with |v| (keeps text readable) */
+function tokenBg(v, maxAbs) { const a = Math.min(1, Math.abs(v) / maxAbs) * 0.6;   // cap keeps ink text readable
+  const c = v >= 0 ? [47, 91, 216] : [200, 50, 95]; return `rgba(${c.join(",")},${a.toFixed(3)})`; }
+
+/* ---------- 0. palette ---------- */
+const sw = document.getElementById("sw");
+for (const [name, v, role] of [["ink","--ink","studied object"],["accent","--accent","slot 1 · blue"],["rose","--rose","slot 2"],["ochre","--ochre","slot 3"],
+  ["teal","--teal","slot 4 · lines/bars"],["ink-3","--ink-3","controls / random"],["ghost","--ghost","removed / zero"]]) {
+  const d = div("sw", sw); div("chip", d).style.background = `var(${v})`;
+  d.insertAdjacentHTML("beforeend", `<b>${name}</b><br><code>${css(v)}</code><br><span style="color:var(--ink-2)">${role}</span>`);
+}
+for (const c of SEQ) div("", document.getElementById("seq")).outerHTML = `<span style="background:${c}"></span>`;
+for (const c of DIV) div("", document.getElementById("div")).outerHTML = `<span style="background:${c}"></span>`;
+
+/* ---------- 1. sweep with CIs ---------- */
+{
+  const root = document.getElementById("fig1");
+  const S = {
+    learned: { name: "learned neurons", color: "var(--ink)", pts: [[.01,.02],[.05,.21],[.2,.44],[1,.67]] },
+    random:  { name: "random neurons",  color: "var(--ink-3)", hollow: true, pts: [[.01,-.01],[.05,.04],[.2,.12],[1,.67]] },
+    dirs:    { name: "RL directions",   color: "var(--accent)", pts: [[.03,.38],[.08,.71]] },
+  };
+  legend(root, [["learned neurons","var(--ink)"],["random neurons","var(--ink-3)","hollow"],["RL directions","var(--accent)"],["95% interval (whisker)",null,"band"]]);
+  const W = 640, H = 320, m = { l: 52, r: 16, t: 10, b: 40 };
+  const sx = (v) => m.l + v * (W - m.l - m.r), sy = (v) => H - m.b - ((v + 0.1) / 1.1) * (H - m.t - m.b);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", style: `max-width:${W}px`, role: "img", "aria-label": "sweep chart" }, root);
+  for (const v of [0, .25, .5, .75, 1]) {
+    el("line", { x1: sx(0), x2: sx(1), y1: sy(v), y2: sy(v), stroke: v === 0 ? "var(--axis)" : "var(--grid)" }, svg);
+    el("text", { x: m.l - 8, y: sy(v) + 4, "text-anchor": "end", class: "svg-text" }, svg).textContent = pct(v);
+    el("text", { x: sx(v), y: H - m.b + 16, "text-anchor": "middle", class: "svg-text" }, svg).textContent = pct(v);
+  }
+  el("text", { x: sx(.5), y: H - 4, "text-anchor": "middle", class: "svg-text" }, svg).textContent = "share of update patched in";
+  el("line", { x1: sx(0), y1: sy(0), x2: sx(1), y2: sy(1), stroke: "var(--axis)", "stroke-dasharray": "3 4" }, svg);
+  for (const k in S) for (const [x, y] of S[k].pts)   // intervals underneath
+    el("line", { x1: sx(x), x2: sx(x), y1: sy(y + .08), y2: sy(y - .08), stroke: S[k].color, "stroke-width": 1.25, "stroke-linecap": "round", opacity: .45 }, svg);
+  for (const k in S) {
+    const s = S[k];
+    el("polyline", { points: s.pts.map(([x, y]) => `${sx(x)},${sy(y)}`).join(" "), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    for (const [x, y] of s.pts) {
+      const g = el("g", {}, svg);
+      el("circle", { cx: sx(x), cy: sy(y), r: 6.5, fill: "var(--surface)" }, g);
+      el("circle", { cx: sx(x), cy: sy(y), r: 4.5, fill: s.hollow ? "var(--surface)" : s.color, stroke: s.color, "stroke-width": 2 }, g);
+      el("circle", { cx: sx(x), cy: sy(y), r: 12, fill: "transparent" }, g);
+      hover(g, [[`${pct(y)} of the gain`, true], [s.name], [`${pct(x)} of the update`]]);
+    }
+  }
+  el("text", { x: sx(.08) + 10, y: sy(.71) + 4, class: "svg-text-strong" }, svg).textContent = "RL directions";
+  el("text", { x: sx(.2) + 10, y: sy(.44) + 14, class: "svg-text" }, svg).textContent = "learned 20%";
+  el("text", { x: sx(.2) + 10, y: sy(.12) + 14, class: "svg-text" }, svg).textContent = "random 20%";
+  div("finding", root, "8% of the update, chosen along RL's directions, recovers 71% of the gain. Random neurons of the same size recover almost none of it.");
+}
+
+/* ---------- 2. per-layer bars ---------- */
+{
+  const root = document.getElementById("fig2");
+  legend(root, [["attention","var(--rose)","bar"],["MLP","var(--teal)","bar"]]);
+  const L = 16, attn = Array.from({ length: L }, (_, i) => .3 + .5 * Math.exp(-((i - 3) ** 2) / 8)), mlp = Array.from({ length: L }, (_, i) => .2 + .8 * Math.exp(-((i - 11) ** 2) / 10));
+  const W = 640, H = 220, m = { l: 36, r: 8, t: 8, b: 28 }, bw = (W - m.l - m.r) / L;
+  const sy = (v) => H - m.b - v * (H - m.t - m.b);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", style: `max-width:${W}px`, role: "img", "aria-label": "per-layer bars" }, root);
+  for (const v of [0, .5, 1]) { el("line", { x1: m.l, x2: W - m.r, y1: sy(v), y2: sy(v), stroke: v ? "var(--grid)" : "var(--axis)" }, svg);
+    el("text", { x: m.l - 6, y: sy(v) + 4, "text-anchor": "end", class: "svg-text" }, svg).textContent = v.toFixed(1); }
+  for (let i = 0; i < L; i++) {
+    const x = m.l + i * bw, w = (bw - 6) / 2;   // 2px gap between paired bars, 4px between layers
+    for (const [j, v, c, n] of [[0, attn[i], "var(--rose)", "attention"], [1, mlp[i], "var(--teal)", "MLP"]]) {
+      const r = el("path", { d: barPath(x + 2 + j * (w + 2), sy(v), w, sy(0) - sy(v), 3), fill: c }, svg);
+      hover(r, [[`layer ${i}: ${n}`, true], [`norm ${v.toFixed(2)}`]]);
+    }
+    if (i % 3 === 0) el("text", { x: x + bw / 2, y: H - m.b + 16, "text-anchor": "middle", class: "svg-text" }, svg).textContent = i;
+  }
+  function barPath(x, y, w, h, r) { r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+  div("caption", root, "Layer index on x. Bars have rounded tops and square bases at zero.");
+}
+
+/* ---------- 3. token strip + feature cards ---------- */
+{
+  const root = document.getElementById("fig3");
+  const toks = [["The",0],[" cat",.1],[" sat",0],[" on",0],[" the",.05],[" mat",.2],[".",0],[" Then",0],[" it",.35],[" jumped",.15],[" onto",.05],[" the",.1],[" table",.9],[" and",0],[" knocked",.2],[" over",.1],[" a",0],[" glass",.75],[".",0]];
+  const signed = toks.map(([t, v], i) => [t, i % 5 === 2 ? -v - .3 : v]);
+  const row = div("feature-row", root);
+  for (const [title, id, data, max, desc] of [["Furniture / surfaces", "L8 · SAE #2231", toks, 1, "Sequential: activation ≥ 0"],
+                                              ["Attribution to logit 'cat'", "L12 · resid", signed, 1, "Diverging: signed contribution"]]) {
+    const f = div("feature", row);
+    div("fid", f, id); div("fname", f, title); div("panel-sub", f, desc);
+    const t = div("tokens", f);
+    for (const [tok, v] of data) { const s = document.createElement("span"); s.className = "tok"; s.textContent = tok;
+      s.style.background = tokenBg(v, max); hover(s, [[JSON.stringify(tok), true], [`value ${v.toFixed(2)}`]]); t.appendChild(s); }
+  }
+}
+
+/* ---------- 4. attention pattern + diverging matrix ---------- */
+{
+  const root = document.getElementById("fig4");
+  const row = div("row", root);
+  const toks = ["<s>", "The", "cat", "sat", "on", "the", "mat"], n = toks.length, cs = 30;
+  const mk = (title, sub, cell, color, tipf) => {
+    const c = div("col panel", row); div("panel-title", c).innerHTML = title; div("panel-sub", c, sub);
+    const W = 50 + n * cs, svg = el("svg", { width: W, height: 50 + n * cs, role: "img", "aria-label": title }, c);
+    toks.forEach((t, i) => { el("text", { x: 44, y: 50 + i * cs + cs / 2 + 4, "text-anchor": "end", class: "svg-text" }, svg).textContent = t;
+      el("text", { x: 50 + i * cs + cs / 2, y: 40, "text-anchor": "middle", class: "svg-text" }, svg).textContent = t; });
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const v = cell(i, j); if (v === null) continue;
+      const r = el("rect", { x: 50 + j * cs + 1, y: 50 + i * cs + 1, width: cs - 2, height: cs - 2, rx: 2, fill: color(v) }, svg);
+      hover(r, tipf(i, j, v));
+    }
+  };
+  mk('<span class="num">a</span>Attention, L3 H7', "query (row) → key (column) · sequential blue",
+    (i, j) => j > i ? null : (j === 0 ? .3 : 0) + (j === i - 1 ? .6 : 0) + .1 / (i + 1),
+    (v) => seqColor(v, 1), (i, j, v) => [[`${toks[i]} → ${toks[j]}`, true], [`weight ${v.toFixed(2)}`]]);
+  mk('<span class="num">b</span>ΔW, rows × cols', "signed change · rose − / blue +",
+    (i, j) => Math.sin(i * 1.3 + j * .7) * Math.cos(j * .9) * (i === 2 || j === 4 ? 1 : .35),
+    (v) => divColor(v, 1), (i, j, v) => [[`[${i}, ${j}]`, true], [`Δ ${v.toFixed(2)}`]]);
+}
+</script>
+</body>
+</html>
